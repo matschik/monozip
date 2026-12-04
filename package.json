@@ -1,34 +1,64 @@
 {
   "name": "monozip",
-  "version": "1.1.0",
-  "description": "Utility library that provides functionality to compress, encrypt, and decompress files using AES encryption",
-  "main": "index.js",
-  "type": "module",
-  "scripts": {
-    "cli": "node cli.js",
-    "test": "vitest"
+  "version": "2.0.0",
+  "description": "Compress, encrypt, and decrypt folders with AES-256-GCM, from the command line or from code",
+  "keywords": [
+    "aes",
+    "decrypt",
+    "encrypt",
+    "unzip",
+    "zip"
+  ],
+  "license": "MIT",
+  "author": "Mathieu Schimmerling <mathieu.schimmerling@protonmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/matschik/monozip.git"
   },
   "bin": {
-    "monozip": "./cli.js"
+    "monozip": "./dist/cli.js"
   },
-  "keywords": [
-    "encrypt",
-    "decrypt",
-    "aes",
-    "zip",
-    "unzip"
+  "files": [
+    "dist"
   ],
-  "author": "Mathieu Schimmerling <mathieu.schimmerling@protonmail.com>",
-  "license": "MIT",
-  "devDependencies": {
-    "vitest": "^3.0.5"
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "cli": "node --experimental-strip-types src/cli.ts",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "knip": "knip",
+    "lint": "oxlint",
+    "prepack": "pnpm build",
+    "test": "vitest run",
+    "verify": "pnpm format:check && pnpm lint && pnpm check && pnpm knip && pnpm build && pnpm test"
   },
   "dependencies": {
-    "archiver": "^7.0.1",
-    "commander": "^13.1.0",
-    "fs-extra": "^11.3.0",
-    "globby": "^14.1.0",
-    "node-stream-zip": "^1.15.0",
-    "tempy": "^3.1.0"
-  }
+    "archiver": "^8.0.0",
+    "commander": "^15.1.0",
+    "node-stream-zip": "^1.17.0"
+  },
+  "devDependencies": {
+    "@types/archiver": "^8.0.0",
+    "@types/node": "^26.6.11",
+    "knip": "^6.51.1",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "packageManager": "pnpm@12.26.0"
 }
