@@ -7,7 +7,7 @@ With a simple API, you can easily zip and encrypt a directory and later unzip an
 ## Features 🚀
 
 - Generate encryption keys 🔑
-- Authenticated encryption: a wrong key or a modified archive is rejected, nothing is written
+- Authenticated encryption: a wrong key or a modified file is rejected, and the partial output is removed
 - File and folder names are encrypted too
 - Archives made by monozip 1.x (AES-256-CBC) can still be decrypted
 - Encrypt and zip folders 📁➡️🔒📦
@@ -116,7 +116,9 @@ Node 22.12 or later is required. Development uses Node 26 (`.node-version`).
 
 Version 2 archives carry the zip comment `monozip:2`. Each path segment is encrypted with AES-256-GCM and written as base64url. Each file is stored as `IV (12 bytes) + ciphertext + tag (16 bytes)`, and its encrypted path is authenticated with it, so a file cannot be moved to another name. Archives without the comment use the 1.x format (AES-256-CBC, hex file names), which is decrypt-only.
 
-Not covered: the number of files, their sizes and the removal of a whole file from the archive.
+Not covered: the number of files, their sizes, the removal of a whole file from the archive and the `monozip:2` comment itself. Archives from 1.x are not authenticated: a wrong key or a modified file can go unnoticed.
+
+Symbolic links and special files are skipped (the logger reports them). Decryption never replaces an existing file: it stops before writing anything. One key should stay under about 2^32 files and folder names.
 
 ## Upgrading from 1.x ⬆️
 

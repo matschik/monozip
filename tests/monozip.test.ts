@@ -78,6 +78,20 @@ describe("round trip", () => {
     expect(messages.at(-1)).toBe("Encrypt progress: 100%");
   });
 
+  it("handles more files than the open file limit", async () => {
+    const key = generateKey();
+    const source = path.join(workDir, "many");
+    await fs.mkdir(source);
+    await Promise.all(
+      Array.from({ length: 2500 }, (_, index) =>
+        fs.writeFile(path.join(source, `f${index}.txt`), `${index}`),
+      ),
+    );
+    const zipPath = await encryptAndZipFolder(key, source);
+    const outputDir = await unzipAndDecryptZip(key, zipPath);
+    expect(await listFiles(outputDir)).toHaveLength(2500);
+  }, 60_000);
+
   it("hides file and folder names in the archive", async () => {
     const zipPath = path.join(workDir, "medias.zip");
     const raw = await fs.readFile(zipPath, "latin1");
@@ -113,9 +127,45 @@ describe("failures", () => {
     const bytes = await fs.readFile(zipPath);
     bytes[Math.floor(bytes.length / 2)]! ^= 0xff;
     await fs.writeFile(zipPath, bytes);
+    const outputDir = path.join(workDir, "tampered-out");
     await expect(
-      unzipAndDecryptZip(key, zipPath, { outputPath: path.join(workDir, "tampered-out") }),
+      unzipAndDecryptZip(key, zipPath, { outputPath: outputDir }),
     ).rejects.toBeInstanceOf(Error);
+    // No unverified plaintext stays on disk, not even a partial file.
+    expect(await listFiles(outputDir)).toEqual([]);
+  });
+
+  it("never replaces an existing file", async () => {
+    const key = generateKey();
+    const zipPath = path.join(workDir, "existing.zip");
+    await encryptAndZipFolder(key, mediasPath, { outputPath: zipPath });
+    const outputDir = path.join(workDir, "existing-out");
+    await fs.mkdir(outputDir);
+    await fs.writeFile(path.join(outputDir, "hello.txt"), "USER DATA");
+
+    await expect(unzipAndDecryptZip(key, zipPath, { outputPath: outputDir })).rejects.toThrow(
+      /Refusing to overwrite/,
+    );
+    expect(await listFiles(outputDir)).toEqual(["hello.txt"]);
+    expect(await fs.readFile(path.join(outputDir, "hello.txt"), "utf8")).toBe("USER DATA");
+  });
+
+  it("rejects and removes the partial zip when a file disappears", async () => {
+    const source = path.join(workDir, "vanishing");
+    await fs.mkdir(source);
+    for (const name of ["a", "b", "c"]) {
+      await fs.writeFile(path.join(source, name), name);
+    }
+    const zipPath = path.join(workDir, "vanishing.zip");
+    await expect(
+      encryptAndZipFolder(generateKey(), source, {
+        outputPath: zipPath,
+        logger: () => void fs.rm(path.join(source, "c"), { force: true }),
+      }),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await fs.readdir(workDir)).filter((name) => name.startsWith("vanishing.zip"))).toEqual(
+      [],
+    );
   });
 
   it("refuses an entry that would leave the output folder", async () => {

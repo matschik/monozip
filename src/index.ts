@@ -2,6 +2,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import fs from "node:fs/promises";
 import crypto from "node:crypto";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { ZipArchive } from "archiver";
@@ -38,21 +39,29 @@ export async function encryptAndZipFolder(
 ): Promise<string> {
   const key = parseKey(cryptkey);
   const root = path.resolve(folderPath);
-  const zipPath = outputPath ?? `${folderPath.replace(/[\\/]+$/, "")}.zip`;
+  const zipPath = outputPath ?? defaultZipPath(folderPath, root);
   const resolvedZipPath = path.resolve(zipPath);
+  const partPath = `${zipPath}.${crypto.randomUUID()}.part`;
+  const resolvedPartPath = path.resolve(partPath);
 
   if (!(await fs.stat(root)).isDirectory()) {
     throw new Error(`Not a directory: ${folderPath}`);
   }
 
   const entries = await fs.readdir(root, { recursive: true, withFileTypes: true });
-  const filePaths = entries
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath, entry.name))
-    .filter((filePath) => !filePath.startsWith(resolvedZipPath))
-    .toSorted();
+  const unsortedPaths: string[] = [];
+  for (const entry of entries) {
+    const filePath = path.join(entry.parentPath, entry.name);
+    if (entry.isFile()) {
+      if (filePath !== resolvedZipPath && filePath !== resolvedPartPath) {
+        unsortedPaths.push(filePath);
+      }
+    } else if (!entry.isDirectory()) {
+      logger(`Skipped, not a regular file: ${path.relative(root, filePath)}`);
+    }
+  }
+  const filePaths = unsortedPaths.toSorted();
 
-  const partPath = `${zipPath}.${crypto.randomUUID()}.part`;
   const output = createWriteStream(partPath);
   // Encrypted data does not compress, so entries are stored as is.
   const archive = new ZipArchive({ store: true, comment: FORMAT_COMMENT });
@@ -64,30 +73,37 @@ export async function encryptAndZipFolder(
       logger(`Encrypt progress: ${Math.round((processed / filePaths.length) * 100)}%`);
     });
 
-    const finished = new Promise<void>((resolve, reject) => {
-      output.on("close", resolve);
+    // Rejects on the first failure of the archive or of the file. The catch below handles it.
+    const failure = new Promise<never>((_resolve, reject) => {
       output.on("error", reject);
       archive.on("error", reject);
     });
+    failure.catch(() => {});
+    const closed = new Promise<void>((resolve) => output.on("close", resolve));
     archive.pipe(output);
 
+    // One entry at a time: archiver reads a stream as soon as it gets it, so appending
+    // every file at once would open every file at once.
     for (const filePath of filePaths) {
       const entryName = path
         .relative(root, filePath)
         .split(path.sep)
         .map((segment) => encryptName(key, segment))
         .join("/");
-      const encrypted = createEncryptStream(key, entryName);
-      pipeline(createReadStream(filePath), encrypted).catch((error: Error) =>
-        archive.destroy(error),
-      );
-      archive.append(encrypted, { name: entryName, date: ZIP_EPOCH });
+      const entryDone = new Promise<void>((resolve) => archive.once("entry", () => resolve()));
+      const source = encryptedFileStream(key, filePath, entryName);
+      const sourceFailure = new Promise<never>((_resolve, reject) => source.once("error", reject));
+      sourceFailure.catch(() => {});
+      archive.append(source, { name: entryName, date: ZIP_EPOCH });
+      await Promise.race([entryDone, failure, sourceFailure]);
     }
 
-    await archive.finalize();
-    await finished;
+    const finalized = archive.finalize();
+    finalized.catch(() => {});
+    await Promise.race([Promise.all([finalized, closed]), failure]);
     await fs.rename(partPath, zipPath);
   } catch (error) {
+    archive.abort();
     output.destroy();
     await fs.rm(partPath, { force: true });
     throw error;
@@ -112,17 +128,23 @@ export async function unzipAndDecryptZip(
     const files = Object.values(await zip.entries()).filter((entry) => !entry.isDirectory);
     await fs.mkdir(root, { recursive: true });
 
-    let processed = 0;
+    // Check every destination before writing: an existing file is never replaced.
+    const plan = [];
     for (const entry of files) {
-      const segments = decryptEntryName(key, entry.name, isFormat2);
-      const destPath = path.join(root, ...segments);
+      const destPath = path.join(root, ...decryptEntryName(key, entry.name, isFormat2));
       if (!destPath.startsWith(root + path.sep)) {
         throw new Error(`Unsafe path in archive: ${entry.name}`);
       }
+      if (await exists(destPath)) {
+        throw new Error(`Refusing to overwrite an existing file: ${destPath}`);
+      }
+      plan.push({ entry, destPath });
+    }
 
+    let processed = 0;
+    for (const { entry, destPath } of plan) {
       await fs.mkdir(path.dirname(destPath), { recursive: true });
       const partPath = `${destPath}.${crypto.randomUUID()}.part`;
-      written.push(partPath);
       try {
         await pipeline(
           await zip.stream(entry.name),
@@ -130,8 +152,9 @@ export async function unzipAndDecryptZip(
           createWriteStream(partPath),
         );
         await fs.rename(partPath, destPath);
-      } finally {
-        written.pop();
+      } catch (error) {
+        await fs.rm(partPath, { force: true });
+        throw error;
       }
       written.push(destPath);
 
@@ -168,4 +191,34 @@ function decryptEntryName(key: Buffer, entryName: string, isFormat2: boolean): s
 function removeExtension(filename: string): string {
   const parsed = path.parse(filename);
   return path.format({ dir: parsed.dir, name: parsed.name });
+}
+
+function encryptedFileStream(key: Buffer, filePath: string, entryName: string): Readable {
+  return Readable.from(
+    (async function* () {
+      const encrypted = createEncryptStream(key, entryName);
+      const source = createReadStream(filePath);
+      source.on("error", (error) => encrypted.destroy(error));
+      source.pipe(encrypted);
+      yield* encrypted;
+    })(),
+    { objectMode: false },
+  );
+}
+
+function defaultZipPath(folderPath: string, root: string): string {
+  const trimmed = folderPath.replace(/[\\/]+$/, "");
+  if (["", ".", ".."].includes(path.basename(trimmed))) {
+    return path.join(path.dirname(root), `${path.basename(root)}.zip`);
+  }
+  return `${trimmed}.zip`;
+}
+
+async function exists(filePath: string): Promise<boolean> {
+  try {
+    await fs.lstat(filePath);
+    return true;
+  } catch {
+    return false;
+  }
 }
