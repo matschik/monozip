@@ -5,7 +5,7 @@ name: Publish
 #  - GitHub: Settings > Environments > New environment "npm" > Required reviewers: the maintainer.
 #    The publish job then waits for one click on "Approve and deploy".
 #  - npm: package monozip > Settings > Trusted Publisher > GitHub Actions,
-# repository matschik/monozip, workflow publish.yml, environment npm.
+#    repository matschik/monozip, workflow publish.yml, environment npm (the same name as below).
 # Then create a GitHub release whose tag matches package.json#version (for example v2.0.0).
 on:
   release:
