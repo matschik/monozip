@@ -1,13 +1,13 @@
 name: Publish
 
 # Publishes to npm with a trusted publisher (OIDC) and provenance: no npm token is stored.
-# Setup, once, on npmjs.com: package monozip > Settings > Trusted Publisher > GitHub Actions,
-# repository matschik/monozip, workflow publish.yml.
-# Then either click "Run workflow" in the Actions tab (publishes package.json#version from main),
-# or create a GitHub release whose tag matches package.json#version (for example v2.0.0).
+# Setup, once:
+#  - GitHub: Settings > Environments > New environment "npm" > Required reviewers: the maintainer.
+#    The publish job then waits for one click on "Approve and deploy".
+#  - npm: package monozip > Settings > Trusted Publisher > GitHub Actions,
+# repository matschik/monozip, workflow publish.yml, environment npm.
+# Then create a GitHub release whose tag matches package.json#version (for example v2.0.0).
 on:
-  # The Actions tab has a "Run workflow" button that publishes the version of package.json.
-  workflow_dispatch:
   release:
     types: [published]
 
@@ -17,13 +17,11 @@ permissions:
 
 jobs:
   publish:
-    # The button publishes main only: a run started from another branch is skipped.
-    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: npm
     steps:
       - uses: actions/checkout@v7
       - name: Check that the tag matches package.json
-        if: github.event_name == 'release'
         run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
