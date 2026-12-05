@@ -118,7 +118,7 @@ Version 2 archives carry the zip comment `monozip:2`. Each path segment is encry
 
 Not covered: the number of files, their sizes, the removal of a whole file from the archive and the `monozip:2` comment itself. Archives from 1.x are not authenticated: a wrong key or a modified file can go unnoticed.
 
-Symbolic links and special files are skipped (the logger reports them). Decryption never replaces an existing file: it stops before writing anything. One key should stay under about 2^32 files and folder names.
+Symbolic links and special files are skipped (the logger reports them). Decryption never replaces an existing file: it stops before writing anything. Encryption replaces an existing zip at the output path, as 1.x did. One key should stay under about 2^32 files and folder names.
 
 ## Upgrading from 1.x ⬆️
 

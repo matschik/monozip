@@ -68,10 +68,6 @@ export async function encryptAndZipFolder(
 
   try {
     let processed = 0;
-    archive.on("entry", () => {
-      processed++;
-      logger(`Encrypt progress: ${Math.round((processed / filePaths.length) * 100)}%`);
-    });
 
     // Rejects on the first failure of the archive or of the file. The catch below handles it.
     const failure = new Promise<never>((_resolve, reject) => {
@@ -96,6 +92,8 @@ export async function encryptAndZipFolder(
       sourceFailure.catch(() => {});
       archive.append(source, { name: entryName, date: ZIP_EPOCH });
       await Promise.race([entryDone, failure, sourceFailure]);
+      processed++;
+      logger(`Encrypt progress: ${Math.round((processed / filePaths.length) * 100)}%`);
     }
 
     const finalized = archive.finalize();
@@ -130,14 +128,16 @@ export async function unzipAndDecryptZip(
 
     // Check every destination before writing: an existing file is never replaced.
     const plan = [];
+    const plannedPaths = new Set<string>();
     for (const entry of files) {
       const destPath = path.join(root, ...decryptEntryName(key, entry.name, isFormat2));
       if (!destPath.startsWith(root + path.sep)) {
         throw new Error(`Unsafe path in archive: ${entry.name}`);
       }
-      if (await exists(destPath)) {
+      if (plannedPaths.has(destPath) || (await exists(destPath))) {
         throw new Error(`Refusing to overwrite an existing file: ${destPath}`);
       }
+      plannedPaths.add(destPath);
       plan.push({ entry, destPath });
     }
 

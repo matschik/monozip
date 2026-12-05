@@ -40,8 +40,8 @@
     "knip": "knip",
     "lint": "oxlint",
     "prepack": "pnpm build",
-    "test": "vitest run",
-    "verify": "pnpm format:check && pnpm lint && pnpm check && pnpm knip && pnpm build && pnpm test"
+    "test": "pnpm build && vitest run",
+    "verify": "pnpm format:check && pnpm lint && pnpm check && pnpm knip && pnpm test"
   },
   "dependencies": {
     "archiver": "^8.0.0",

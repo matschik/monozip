@@ -220,6 +220,21 @@ describe("command line", () => {
     expect(await fs.readFile(path.join(outputDir, "hello.txt"), "utf8")).toBe("hello");
   });
 
+  it("works from the built package", async () => {
+    const key = generateKey();
+    const zipPath = path.join(workDir, "built.zip");
+    const { stdout } = await run(process.execPath, [
+      path.join(import.meta.dirname, "../dist/cli.js"),
+      "encrypt",
+      mediasPath,
+      "-k",
+      key,
+      "-o",
+      zipPath,
+    ]);
+    expect(stdout).toContain(`Zipped folder: ${zipPath}`);
+  });
+
   it("exits with an error for a bad key", async () => {
     await expect(
       node("decrypt", "nope", path.join(fixtures, "legacy-v1.zip")),
