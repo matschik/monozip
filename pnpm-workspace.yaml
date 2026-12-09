@@ -1,3 +1,6 @@
 minimumReleaseAgeExclude:
   - globster@1.0.1
   - knip@6.51.1
+
+overrides:
+  minimatch: ^11.0.10
